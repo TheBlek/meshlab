@@ -31,6 +31,6 @@ jobs:
 
 For build checks without publishing, use **Actions → BuildMeshLab → Run workflow**.
 Pull requests and pushes to `main` build Windows in both precisions and
-Linux x64 and Intel macOS in single precision. Only Windows is packaged by
-default. Select **full** to build and package all ten combinations, including
-Linux ARM64 and Apple Silicon.
+Linux x64 and Apple Silicon macOS in single precision. Only Windows is packaged
+by default. Select **full** to build and package all eight combinations,
+including Linux ARM64.
