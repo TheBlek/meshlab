@@ -5,10 +5,12 @@
 #include <vcg/complex/complex.h>
 #include <wrap/io_trimesh/import_ply.h>
 
-#include <cstdio>
+#include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <vector>
 
 class PlyFace;
 class PlyVertex;
@@ -36,6 +38,17 @@ class PlyMesh : public vcg::tri::TriMesh<
 namespace {
 
 int g_failures = 0;
+std::vector<std::filesystem::path> g_tempFiles;
+
+struct TempCleanup {
+	~TempCleanup()
+	{
+		for (const std::filesystem::path& path : g_tempFiles) {
+			std::error_code ec;
+			std::filesystem::remove(path, ec);
+		}
+	}
+};
 
 void fail(const std::string& msg)
 {
@@ -61,14 +74,23 @@ void expectColor(const std::string& where, const vcg::Color4b& c,
 
 std::string writePly(const std::string& name, const std::string& body)
 {
-	const std::string path = std::string("/tmp/") + name + ".ply";
-	std::ofstream out(path.c_str());
+	namespace fs = std::filesystem;
+	static unsigned seq = 0;
+	const auto stamp = std::chrono::high_resolution_clock::now().time_since_epoch().count();
+	const fs::path path = fs::temp_directory_path() /
+		("meshlab-ply-float-" + name + "-" + std::to_string(stamp) + "-" + std::to_string(++seq) + ".ply");
+	g_tempFiles.push_back(path);
+	std::ofstream out(path);
 	if (!out) {
-		fail("could not write " + path);
+		fail("could not write " + path.string());
 		return std::string();
 	}
 	out << body;
-	return path;
+	if (!out) {
+		fail("could not write " + path.string());
+		return std::string();
+	}
+	return path.string();
 }
 
 // MeshLab's open path calls LoadMask, enables whatever it reports, then Open.
@@ -282,6 +304,69 @@ void testMixedFloatVertexUcharFace()
 	expectColor("mixed uchar face", m.face[0].C(), 4, 5, 6, 7);
 }
 
+void testIncompleteFloatRgb()
+{
+	// Float red alone, and a face missing blue, must not become colors.
+	const std::string partial = writePly("ply_float_partial",
+		std::string("ply\nformat ascii 1.0\n") +
+		kTriangle +
+		"property float red\n" +
+		kFaceIndex +
+		"property float red\nproperty float green\n"
+		"end_header\n"
+		"0 0 0  0.5\n"
+		"1 0 0  0\n"
+		"0 1 0  1\n"
+		"3 0 1 2  0.5 1\n");
+	if (!partial.empty()) {
+		PlyMesh m;
+		int mask = 0;
+		if (loadPly(partial, m, mask))
+			expectMask("partial float rgb", mask, false, false);
+	}
+
+	// Float red with uchar green/blue is not a float RGB triple.
+	const std::string mixedTypes = writePly("ply_float_mixed_types",
+		std::string("ply\nformat ascii 1.0\n") +
+		kTriangle +
+		"property float red\nproperty uchar green\nproperty uchar blue\n" +
+		kFaceIndex +
+		"end_header\n"
+		"0 0 0  0.5 10 20\n"
+		"1 0 0  0 0 0\n"
+		"0 1 0  1 0 0\n"
+		"3 0 1 2\n");
+	if (!mixedTypes.empty()) {
+		PlyMesh m;
+		int mask = 0;
+		if (loadPly(mixedTypes, m, mask))
+			expectMask("mixed-type channels", mask, false, false);
+	}
+
+	// Complete vertex float RGB still loads when the face triple is incomplete.
+	const std::string vertOnly = writePly("ply_float_vert_complete",
+		std::string("ply\nformat ascii 1.0\n") +
+		kTriangle +
+		"property float red\nproperty float green\nproperty float blue\n" +
+		kFaceIndex +
+		"property float red\n"
+		"end_header\n"
+		"0 0 0  0.5 0 1\n"
+		"1 0 0  0 0.5 0\n"
+		"0 1 0  1 0 0.5\n"
+		"3 0 1 2  0.25\n");
+	if (!vertOnly.empty()) {
+		PlyMesh m;
+		int mask = 0;
+		if (loadPly(vertOnly, m, mask)) {
+			expectMask("complete vertex incomplete face", mask, true, false);
+			expectColor("complete vertex v0", m.vert[0].C(), 128, 0, 255, 255);
+			if (m.face.IsColorEnabled())
+				fail("incomplete face float: face color was enabled");
+		}
+	}
+}
+
 void testIntensity()
 {
 	const std::string path = writePly("ply_intensity",
@@ -310,12 +395,14 @@ void testIntensity()
 
 int main()
 {
+	[[maybe_unused]] TempCleanup cleanup;
 	testBothFloat();
 	testVertexFloatOnly();
 	testFaceFloatOnly();
 	testUcharBoth();
 	testMixedUcharVertexFloatFace();
 	testMixedFloatVertexUcharFace();
+	testIncompleteFloatRgb();
 	testIntensity();
 	if (g_failures != 0) {
 		std::cerr << g_failures << " failure(s)\n";
