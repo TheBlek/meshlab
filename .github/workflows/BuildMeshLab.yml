@@ -86,4 +86,5 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: MeshLab_${{ runner.os }}_packages${{steps.envs.outputs.artifact_suffix}}
-        path: packages/MeshLab*
+        path: ${{ runner.os == 'Windows' && 'packages/MeshLab*-windows*.exe' || 'packages/MeshLab*' }}
+        if-no-files-found: error

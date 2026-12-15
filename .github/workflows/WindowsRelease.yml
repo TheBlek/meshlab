@@ -16,7 +16,7 @@ on:
         default: main
         type: string
       prerelease:
-        description: 'Mark the GitHub Release as a prerelease'
+        description: 'Mark a new release as a prerelease (existing releases keep their status)'
         required: false
         default: false
         type: boolean
@@ -108,26 +108,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # choco installs NSIS under Program Files, but does not put makensis.exe
-          # on PATH for later steps. The upstream deploy script calls makensis.exe.
-          NSIS_BIN=""
-          for d in \
-            "/c/Program Files (x86)/NSIS" \
-            "/c/Program Files (x86)/NSIS/Bin" \
-            "/c/Program Files/NSIS" \
-            "/c/Program Files/NSIS/Bin"
-          do
-            if [ -f "$d/makensis.exe" ]; then
-              NSIS_BIN="$d"
-              break
-            fi
-          done
-          if [ -z "$NSIS_BIN" ]; then
-            echo "makensis.exe was not found after the NSIS install" >&2
-            find "/c/Program Files (x86)/NSIS" "/c/Program Files/NSIS" /c/ProgramData/chocolatey -iname 'makensis*' 2>/dev/null || true
-            exit 1
+          # Older tags predate the shared NSIS setup in 0_setup.
+          if ! command -v makensis.exe >/dev/null; then
+            for dir in "/c/Program Files (x86)/NSIS" "/c/Program Files/NSIS"; do
+              PATH="$PATH:$dir:$dir/Bin"
+            done
           fi
-          export PATH="$NSIS_BIN:$PATH"
           command -v makensis.exe
           bash scripts/Windows/2_deploy.sh
           shopt -s nullglob
@@ -206,22 +192,6 @@ jobs:
               --clobber \
               packages/MeshLab*.exe \
               "$PORTABLE_NAME"
-            if [ "$IS_PRERELEASE" = "true" ]; then
-              gh release edit "$RELEASE_TAG" \
-                --repo "${{ github.repository }}" \
-                --draft=false \
-                --prerelease \
-                --title "MeshLab ${ML_VERSION} Windows (${RELEASE_TAG})" \
-                --notes-file "$NOTES_FILE"
-            else
-              gh release edit "$RELEASE_TAG" \
-                --repo "${{ github.repository }}" \
-                --draft=false \
-                --prerelease=false \
-                --latest \
-                --title "MeshLab ${ML_VERSION} Windows (${RELEASE_TAG})" \
-                --notes-file "$NOTES_FILE"
-            fi
           elif [ "$IS_PRERELEASE" = "true" ]; then
             gh release create "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \

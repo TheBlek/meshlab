@@ -11,8 +11,9 @@ gh workflow run WindowsRelease.yml -f tag=v1.2.3 -f ref=main -f prerelease=true
 Pushing a `v*` or `MeshLab-*` tag directly publishes a **stable** release.
 For a prerelease, use the form instead of pushing the tag first.
 To rebuild an existing tag, enter its name in both `tag` and `ref`.
-The workflow replaces matching Windows assets and updates the release notes
-and prerelease status. It never moves a tag to a different commit.
+For an existing release, only matching Windows assets are replaced. The title,
+notes, draft, prerelease and Latest status are preserved. The prerelease input
+only applies to new releases. The workflow never moves an existing tag.
 
 Another workflow in this repository can call the same publisher:
 
