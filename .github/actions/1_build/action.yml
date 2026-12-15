@@ -21,8 +21,7 @@ inputs:
   nightly:
     description: 'Nightly build'
     required: false
-    type: boolean
-    default: false
+    default: 'false'
 
 runs:
   using: "composite"

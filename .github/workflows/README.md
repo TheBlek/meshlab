@@ -1,0 +1,35 @@
+# Building and releasing MeshLab
+
+Once the workflows are on `main`, open **Actions → WindowsRelease → Run workflow**.
+Enter a new tag and leave `ref` at `main`, or select a branch, tag or commit
+to build. Check **prerelease** for a preview. The CLI equivalent is:
+
+```sh
+gh workflow run WindowsRelease.yml -f tag=v1.2.3 -f ref=main -f prerelease=true
+```
+
+Pushing a `v*` or `MeshLab-*` tag directly publishes a **stable** release.
+For a prerelease, use the form instead of pushing the tag first.
+To rebuild an existing tag, enter its name in both `tag` and `ref`.
+The workflow replaces matching Windows assets and updates the release notes
+and prerelease status. It never moves a tag to a different commit.
+
+Another workflow in this repository can call the same publisher:
+
+```yaml
+jobs:
+  windows:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/WindowsRelease.yml
+    with:
+      tag: v1.2.3
+      ref: ${{ github.sha }}
+      prerelease: true
+```
+
+For build checks without publishing, use **Actions → BuildMeshLab → Run workflow**.
+Pull requests and pushes to `main` build Windows in both precisions and
+Linux x64 and Intel macOS in single precision. Only Windows is packaged by
+default. Select **full** to build and package all ten combinations, including
+Linux ARM64 and Apple Silicon.

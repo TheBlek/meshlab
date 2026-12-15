@@ -1,12 +1,19 @@
 name: BuildMeshLab
 
 on:
-  # Branch pushes and pull requests only. Tag pushes are reserved for
-  # WindowsRelease so a release tag does not start these Windows builds.
   push:
-    branches:
-      - '**'
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Build all platforms and both precisions, including ARM'
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-meshlab-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   QT_VERSION: 5.15.*
@@ -21,8 +28,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ['windows-latest']
-        precision: [single_precision, double_precision]
+        os: ${{ fromJSON(inputs.full && '["windows-latest","ubuntu-22.04","macos-15-intel","ubuntu-22.04-arm","macos-latest"]' || '["windows-latest","ubuntu-22.04","macos-15-intel"]') }}
+        precision: ${{ fromJSON(inputs.full && '["single_precision","double_precision"]' || '["single_precision"]') }}
+        include:
+          - os: windows-latest
+            precision: double_precision
     steps:
     - uses: actions/checkout@v4
       with:
@@ -56,6 +66,7 @@ jobs:
         build-options: ${{steps.envs.outputs.build_options}}
         nightly: true
     - name: Deploy
+      if: runner.os == 'Windows' || inputs.full
       uses: ./.github/actions/2_deploy
       with:
         use-brew-qt: ${{matrix.os == 'macos-latest'}}
@@ -65,11 +76,13 @@ jobs:
         win-certificate: ${{ secrets.WIN_CERTIFICATE }}
         win-certificate-pssw: ${{ secrets.WIN_CERTIFICATE_PSSW }}
     - name: Upload MeshLab Portable
+      if: runner.os == 'Windows' || inputs.full
       uses: actions/upload-artifact@v4
       with:
         name: MeshLab_${{ runner.os }}_portable${{steps.envs.outputs.artifact_suffix}}
         path: install/
     - name: Upload MeshLab Packages
+      if: runner.os == 'Windows' || inputs.full
       uses: actions/upload-artifact@v4
       with:
         name: MeshLab_${{ runner.os }}_packages${{steps.envs.outputs.artifact_suffix}}

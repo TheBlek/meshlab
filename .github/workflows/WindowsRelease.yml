@@ -5,13 +5,13 @@ name: WindowsRelease
 
 on:
   workflow_dispatch:
-    inputs:
+    inputs: &release_inputs
       tag:
-        description: 'Release tag name'
+        description: 'Tag to create or rebuild (e.g. v1.0.0)'
         required: true
         type: string
       ref:
-        description: 'Branch, tag, or SHA to build'
+        description: 'Branch, tag, or SHA (must match an existing release tag)'
         required: false
         default: main
         type: string
@@ -20,6 +20,8 @@ on:
         required: false
         default: false
         type: boolean
+  workflow_call:
+    inputs: *release_inputs
   push:
     tags:
       - 'v*'
@@ -29,7 +31,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: windows-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+  group: windows-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -37,14 +39,19 @@ env:
 
 jobs:
   build_windows:
+    if: inputs.tag != '' || (github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted)
     name: Windows x86_64 single-precision
     runs-on: windows-latest
     timeout-minutes: 180
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      REQUESTED_REF: ${{ inputs.ref || github.sha }}
+      IS_PRERELEASE: ${{ inputs.prerelease || false }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || 'main') || github.sha }}
+          ref: ${{ env.REQUESTED_REF }}
           submodules: recursive
           fetch-depth: 1
 
@@ -52,17 +59,36 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$RELEASE_TAG" != -* && "$RELEASE_TAG" != refs/* ]]
+          git check-ref-format "refs/tags/$RELEASE_TAG"
           SHA=$(git rev-parse HEAD)
-          echo "Building $SHA"
           echo "SOURCE_SHA=$SHA" >> "$GITHUB_ENV"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "RELEASE_TAG=${{ inputs.tag }}" >> "$GITHUB_ENV"
-            echo "REQUESTED_REF=${{ inputs.ref || 'main' }}" >> "$GITHUB_ENV"
-            echo "IS_PRERELEASE=${{ inputs.prerelease }}" >> "$GITHUB_ENV"
-          else
-            echo "RELEASE_TAG=${{ github.ref_name }}" >> "$GITHUB_ENV"
-            echo "REQUESTED_REF=${{ github.ref_name }}" >> "$GITHUB_ENV"
-            echo "IS_PRERELEASE=false" >> "$GITHUB_ENV"
+
+      - name: Check existing release tag before building
+        shell: bash
+        env:
+          PUBLISH: 'false'
+          ALLOW_NEW_TAG: ${{ inputs.tag != '' }}
+        run: &check_tag |
+          set -euo pipefail
+          ref="refs/tags/$RELEASE_TAG"
+          remote=$(git ls-remote --refs origin "$ref")
+          if [[ -z "$remote" ]]; then
+            if [[ "$ALLOW_NEW_TAG" != true ]]; then
+              echo "::error::Pushed tag $ref no longer exists."
+              exit 1
+            fi
+            if [[ "$PUBLISH" != true ]]; then
+              exit 0
+            fi
+            git push origin "$SOURCE_SHA:$ref"
+          fi
+          # Peel annotated tags and compare commits, not tag objects.
+          git fetch --no-tags --depth=1 origin "$ref"
+          actual=$(git rev-parse 'FETCH_HEAD^{commit}')
+          if [[ "$actual" != "$SOURCE_SHA" ]]; then
+            echo "::error::$ref points to $actual, not $SOURCE_SHA. Choose the matching ref or a new tag."
+            exit 1
           fi
 
       - name: Setup Environment
@@ -117,10 +143,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "${RELEASE_TAG}" ]; then
-            echo "Release tag is empty" >&2
-            exit 1
-          fi
           if STR_VERSION=$(./install/meshlab.exe --version | tr -d '\r'); then
             echo "meshlab --version: $STR_VERSION"
           else
@@ -154,6 +176,13 @@ jobs:
           path: |
             packages/MeshLab*.exe
             MeshLab*-windows_*-portable.zip
+
+      - name: Create or recheck release tag after building
+        shell: bash
+        env:
+          PUBLISH: 'true'
+          ALLOW_NEW_TAG: ${{ inputs.tag != '' }}
+        run: *check_tag
 
       - name: Publish GitHub Release
         shell: bash
@@ -196,7 +225,7 @@ jobs:
           elif [ "$IS_PRERELEASE" = "true" ]; then
             gh release create "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
-              --target "$SOURCE_SHA" \
+              --verify-tag \
               --prerelease \
               --title "MeshLab ${ML_VERSION} Windows (${RELEASE_TAG})" \
               --notes-file "$NOTES_FILE" \
@@ -205,7 +234,7 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
-              --target "$SOURCE_SHA" \
+              --verify-tag \
               --title "MeshLab ${ML_VERSION} Windows (${RELEASE_TAG})" \
               --notes-file "$NOTES_FILE" \
               packages/MeshLab*.exe \

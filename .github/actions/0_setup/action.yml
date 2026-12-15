@@ -5,8 +5,7 @@ inputs:
   use-jurpel-qt-action:
     description: 'Use jurpel/qt-action'
     required: false
-    type: boolean
-    default: true
+    default: 'true'
   qt-version:
     description: 'Qt Version'
     required: false
