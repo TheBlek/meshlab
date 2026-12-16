@@ -21,8 +21,7 @@ inputs:
   nightly:
     description: 'Nightly build'
     required: false
-    type: boolean
-    default: false
+    default: 'false'
 
 runs:
   using: "composite"
@@ -53,7 +52,7 @@ runs:
     - name: Ccache
       uses: hendrikmuhs/ccache-action@v1.2
       with:
-        key: ${{ matrix.os }}-${{ github.ref }}-${{ inputs.build-precision }}
+        key: ${{ matrix.os || runner.os }}-${{ github.ref }}-${{ inputs.build-precision }}
     - name: Configure and Build
       shell: bash
       run: |
