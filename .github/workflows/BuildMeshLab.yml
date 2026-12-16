@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       full:
-        description: 'Build all platforms and both precisions, including Linux ARM64'
+        description: 'Build both precisions on all platforms, including macOS and Linux ARM64'
         type: boolean
         default: false
 
@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.full && '["windows-latest","ubuntu-22.04","ubuntu-22.04-arm","macos-latest"]' || '["windows-latest","ubuntu-22.04","macos-latest"]') }}
+        os: ${{ fromJSON(inputs.full && '["windows-latest","ubuntu-22.04","ubuntu-22.04-arm","macos-latest"]' || '["windows-latest","ubuntu-22.04"]') }}
         precision: ${{ fromJSON(inputs.full && '["single_precision","double_precision"]' || '["single_precision"]') }}
         include:
           - os: windows-latest
