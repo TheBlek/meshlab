@@ -34,7 +34,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: ['ubuntu-22.04', 'ubuntu-22.04-arm', 'macos-15-intel', 'macos-latest', 'windows-latest']
+        os: ['ubuntu-22.04', 'ubuntu-22.04-arm', 'macos-latest', 'windows-latest']
         precision: [single_precision, double_precision]
     steps:
     - uses: actions/checkout@v4
@@ -180,16 +180,6 @@ jobs:
         cd ..
 
     #Download MacOS Packages
-    - name: Download MacOS DMG x86_64
-      uses: actions/download-artifact@v4
-      with:
-        name: MeshLab_macOS_packages_x86_64
-        path: meshlab_macos_dmg_x86_64
-    - name: Download MacOS DMG-d x86_64
-      uses: actions/download-artifact@v4
-      with:
-        name: MeshLab_macOS_packages_double_x86_64
-        path: meshlab_macos_dmg_double_x86_64
     - name: Download MacOS DMG arm64
       uses: actions/download-artifact@v4
       with:
@@ -248,8 +238,6 @@ jobs:
           MeshLab${{steps.envs.outputs.ml_version_d}}-linux_aarch64.tar.gz
           meshlab_linux_appimage_aarch64/MeshLab${{steps.envs.outputs.ml_version}}-linux_aarch64.AppImage
           meshlab_linux_appimage_double_aarch64/MeshLab${{steps.envs.outputs.ml_version_d}}-linux_aarch64.AppImage
-          meshlab_macos_dmg_x86_64/MeshLab${{steps.envs.outputs.ml_version}}-macos_x86_64.dmg
-          meshlab_macos_dmg_double_x86_64/MeshLab${{steps.envs.outputs.ml_version_d}}-macos_x86_64.dmg
           meshlab_macos_dmg_arm64/MeshLab${{steps.envs.outputs.ml_version}}-macos_arm64.dmg
           meshlab_macos_dmg_double_arm64/MeshLab${{steps.envs.outputs.ml_version_d}}-macos_arm64.dmg
           MeshLab${{steps.envs.outputs.ml_version}}-windows_x86_64.zip

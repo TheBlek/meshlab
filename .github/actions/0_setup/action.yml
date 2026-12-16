@@ -5,8 +5,7 @@ inputs:
   use-jurpel-qt-action:
     description: 'Use jurpel/qt-action'
     required: false
-    type: boolean
-    default: true
+    default: 'true'
   qt-version:
     description: 'Qt Version'
     required: false
@@ -37,3 +36,20 @@ runs:
       shell: bash
       run: |
         bash scripts/${{ runner.os }}/0_setup_env.sh
+    - name: Add Chocolatey NSIS to PATH for packaging
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        if command -v makensis.exe; then
+          exit 0
+        fi
+        for dir in "/c/Program Files (x86)/NSIS" "/c/Program Files/NSIS"; do
+          for bin in "$dir" "$dir/Bin"; do
+            if [[ -f "$bin/makensis.exe" ]]; then
+              cygpath -w "$bin" >> "$GITHUB_PATH"
+              exit 0
+            fi
+          done
+        done
+        echo "::error::NSIS installation is missing makensis.exe"
+        exit 1

@@ -1,0 +1,213 @@
+name: WindowsRelease
+
+# Windows x86_64 single-precision NSIS installer and portable zip.
+# Uses scripts/Windows/* (unsigned unless a certificate is configured elsewhere).
+
+on:
+  workflow_dispatch:
+    inputs: &release_inputs
+      tag:
+        description: 'Tag to create or rebuild (e.g. v1.0.0)'
+        required: true
+        type: string
+      ref:
+        description: 'Branch, tag, or SHA (must match an existing release tag)'
+        required: false
+        default: main
+        type: string
+      prerelease:
+        description: 'Mark a new release as a prerelease (existing releases keep their status)'
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs: *release_inputs
+  push:
+    tags:
+      - 'v*'
+      - 'MeshLab-*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  QT_VERSION: 5.15.*
+
+jobs:
+  build_windows:
+    if: inputs.tag != '' || (github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted)
+    name: Windows x86_64 single-precision
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      REQUESTED_REF: ${{ inputs.ref || github.sha }}
+      IS_PRERELEASE: ${{ inputs.prerelease || false }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REQUESTED_REF }}
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Resolve release parameters
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" != -* && "$RELEASE_TAG" != refs/* ]]
+          git check-ref-format "refs/tags/$RELEASE_TAG"
+          SHA=$(git rev-parse HEAD)
+          echo "SOURCE_SHA=$SHA" >> "$GITHUB_ENV"
+
+      - name: Check existing release tag before building
+        shell: bash
+        env:
+          PUBLISH: 'false'
+          ALLOW_NEW_TAG: ${{ inputs.tag != '' }}
+        run: &check_tag |
+          set -euo pipefail
+          ref="refs/tags/$RELEASE_TAG"
+          remote=$(git ls-remote --refs origin "$ref")
+          if [[ -z "$remote" ]]; then
+            if [[ "$ALLOW_NEW_TAG" != true ]]; then
+              echo "::error::Pushed tag $ref no longer exists."
+              exit 1
+            fi
+            if [[ "$PUBLISH" != true ]]; then
+              exit 0
+            fi
+            git push origin "$SOURCE_SHA:$ref"
+          fi
+          # Peel annotated tags and compare commits, not tag objects.
+          git fetch --no-tags --depth=1 origin "$ref"
+          actual=$(git rev-parse 'FETCH_HEAD^{commit}')
+          if [[ "$actual" != "$SOURCE_SHA" ]]; then
+            echo "::error::$ref points to $actual, not $SOURCE_SHA. Choose the matching ref or a new tag."
+            exit 1
+          fi
+
+      - name: Setup Environment
+        uses: ./.github/actions/0_setup
+        with:
+          qt-version: ${{ env.QT_VERSION }}
+          use-jurpel-qt-action: true
+
+      - name: Build
+        uses: ./.github/actions/1_build
+        with:
+          cache-path: src/external/downloads/*
+          cache-key: external-libraries-windows-release
+          build-precision: single_precision
+
+      - name: Deploy portable tree and NSIS installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Older tags predate the shared NSIS setup in 0_setup.
+          if ! command -v makensis.exe >/dev/null; then
+            for dir in "/c/Program Files (x86)/NSIS" "/c/Program Files/NSIS"; do
+              PATH="$PATH:$dir:$dir/Bin"
+            done
+          fi
+          command -v makensis.exe
+          bash scripts/Windows/2_deploy.sh
+          shopt -s nullglob
+          installers=(packages/MeshLab*-windows*.exe)
+          if [ ${#installers[@]} -eq 0 ]; then
+            echo "NSIS did not produce packages/MeshLab*-windows*.exe" >&2
+            ls -la packages || true
+            exit 1
+          fi
+          ls -lh "${installers[@]}"
+
+      - name: Package portable zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          if STR_VERSION=$(./install/meshlab.exe --version | tr -d '\r'); then
+            echo "meshlab --version: $STR_VERSION"
+          else
+            STR_VERSION="MeshLab $(tr -d '[:space:]' < ML_VERSION)"
+            echo "meshlab --version failed, using ML_VERSION file: $STR_VERSION"
+          fi
+          ML_VERSION=$(printf '%s\n' "$STR_VERSION" | awk '{print $2}' | tr -d '[:space:]')
+          if [ -z "$ML_VERSION" ]; then
+            ML_VERSION=$(tr -d '[:space:]' < ML_VERSION)
+          fi
+          ARCH=$(uname -m)
+          PORTABLE="MeshLab${ML_VERSION}-windows_${ARCH}-portable.zip"
+          echo "ML_VERSION=$ML_VERSION" >> "$GITHUB_ENV"
+          echo "PORTABLE_NAME=$PORTABLE" >> "$GITHUB_ENV"
+          echo "ARCH_NAME=$ARCH" >> "$GITHUB_ENV"
+          tar.exe -a -c -f "$PORTABLE" -C install .
+          shopt -s nullglob
+          installers=(packages/MeshLab*-windows*.exe)
+          if [ ${#installers[@]} -eq 0 ] || [ ! -s "$PORTABLE" ]; then
+            echo "Missing installer or portable zip" >&2
+            ls -lh packages "$PORTABLE" || true
+            exit 1
+          fi
+          ls -lh "${installers[@]}" "$PORTABLE"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: meshlab-windows-x86_64
+          if-no-files-found: error
+          path: |
+            packages/MeshLab*.exe
+            MeshLab*-windows_*-portable.zip
+
+      - name: Create or recheck release tag after building
+        shell: bash
+        env:
+          PUBLISH: 'true'
+          ALLOW_NEW_TAG: ${{ inputs.tag != '' }}
+        run: *check_tag
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE=$(mktemp)
+          cat > "$NOTES_FILE" <<EOF
+          Windows x86_64 single-precision MeshLab.
+
+          Built from commit \`${SOURCE_SHA}\` (ref \`${REQUESTED_REF}\`).
+
+          Assets:
+          - \`MeshLab${ML_VERSION}-windows_${ARCH_NAME}.exe\` — NSIS installer (unsigned)
+          - \`${PORTABLE_NAME}\` — portable zip (unsigned)
+          EOF
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --clobber \
+              packages/MeshLab*.exe \
+              "$PORTABLE_NAME"
+          elif [ "$IS_PRERELEASE" = "true" ]; then
+            gh release create "$RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --verify-tag \
+              --prerelease \
+              --title "MeshLab ${ML_VERSION} Windows (${RELEASE_TAG})" \
+              --notes-file "$NOTES_FILE" \
+              packages/MeshLab*.exe \
+              "$PORTABLE_NAME"
+          else
+            gh release create "$RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --verify-tag \
+              --title "MeshLab ${ML_VERSION} Windows (${RELEASE_TAG})" \
+              --notes-file "$NOTES_FILE" \
+              packages/MeshLab*.exe \
+              "$PORTABLE_NAME"
+          fi
+          gh release view "$RELEASE_TAG" --repo "${{ github.repository }}"

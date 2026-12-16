@@ -1,7 +1,19 @@
 name: BuildMeshLab
 
 on:
-  [push, pull_request]
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Build both precisions on all platforms, including macOS and Linux ARM64'
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-meshlab-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   QT_VERSION: 5.15.*
@@ -16,8 +28,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ['ubuntu-22.04', 'ubuntu-22.04-arm', 'macos-15-intel', 'macos-latest', 'windows-latest']
-        precision: [single_precision, double_precision]
+        os: ${{ fromJSON(inputs.full && '["windows-latest","ubuntu-22.04","ubuntu-22.04-arm","macos-latest"]' || '["windows-latest","ubuntu-22.04"]') }}
+        precision: ${{ fromJSON(inputs.full && '["single_precision","double_precision"]' || '["single_precision"]') }}
+        include:
+          - os: windows-latest
+            precision: double_precision
     steps:
     - uses: actions/checkout@v4
       with:
@@ -51,6 +66,7 @@ jobs:
         build-options: ${{steps.envs.outputs.build_options}}
         nightly: true
     - name: Deploy
+      if: runner.os == 'Windows' || inputs.full
       uses: ./.github/actions/2_deploy
       with:
         use-brew-qt: ${{matrix.os == 'macos-latest'}}
@@ -60,12 +76,15 @@ jobs:
         win-certificate: ${{ secrets.WIN_CERTIFICATE }}
         win-certificate-pssw: ${{ secrets.WIN_CERTIFICATE_PSSW }}
     - name: Upload MeshLab Portable
+      if: runner.os == 'Windows' || inputs.full
       uses: actions/upload-artifact@v4
       with:
         name: MeshLab_${{ runner.os }}_portable${{steps.envs.outputs.artifact_suffix}}
         path: install/
     - name: Upload MeshLab Packages
+      if: runner.os == 'Windows' || inputs.full
       uses: actions/upload-artifact@v4
       with:
         name: MeshLab_${{ runner.os }}_packages${{steps.envs.outputs.artifact_suffix}}
-        path: packages/MeshLab*
+        path: ${{ runner.os == 'Windows' && 'packages/MeshLab*-windows*.exe' || 'packages/MeshLab*' }}
+        if-no-files-found: error
