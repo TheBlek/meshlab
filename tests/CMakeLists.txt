@@ -13,6 +13,19 @@ if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	enable_testing()
 endif()
 
+# PLY float-color import does not need Qt. vcglib has no PLY import harness,
+# so this is the smallest check that runs with the existing ctest target.
+set(VCGLIB_DIR "${CMAKE_CURRENT_LIST_DIR}/../src/vcglib")
+add_executable(ply_float_color_test
+	ply_float_color_test.cpp
+	${VCGLIB_DIR}/wrap/ply/plylib.cpp)
+target_include_directories(ply_float_color_test PRIVATE
+	${VCGLIB_DIR}
+	${VCGLIB_DIR}/eigenlib)
+target_compile_features(ply_float_color_test PRIVATE cxx_std_17)
+set_target_properties(ply_float_color_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME ply_float_color_test COMMAND ply_float_color_test)
+
 find_package(Qt5 COMPONENTS Widgets Test QUIET)
 if (NOT Qt5Test_FOUND)
 	message(WARNING "Qt5 Test not found; skipping MeshLab unit tests")
